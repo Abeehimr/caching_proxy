@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 import redis.asyncio as redis
 import httpx
 import json
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         db = 0,
         decode_responses=True
     )
+    app.state.origin_url = os.getenv("ORIGIN_URL")
     pong = await app.state.redis.ping()
     print(f"Connected to Redis:{pong}")
     yield
@@ -31,11 +33,11 @@ async def get_redis() -> redis.Redis:
     """Yields the Redis client instance from the application state."""
     return app.state.redis
 
-async def call_server(url: str, path: str) -> json:
+async def call_server(path: str) -> json:
     print("calling external url")
     async with httpx.AsyncClient() as client:
         try:
-            resp = await client.get(url=url+path)
+            resp = await client.get(url=app.state.origin_url + path)
             resp.raise_for_status()
             return resp.json()
         except httpx.HTTPStatusError as exc:
@@ -50,7 +52,7 @@ async def get_routes(path: str):
     if ans:
         return JSONResponse(content=json.loads(ans), headers=HEADER_HIT)
     else:
-        resp = await call_server('https://dummyjson.com',path)
+        resp = await call_server(path)
         await app.state.redis.set(path,json.dumps(resp))
         return JSONResponse(content=resp, headers=HEADER_MISS)
         
