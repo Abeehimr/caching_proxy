@@ -1,10 +1,13 @@
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Response
+from fastapi.responses import JSONResponse
 import redis.asyncio as redis
 import httpx
 import json
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
+HEADER_HIT = {'X-Cache':'HIT'}
+HEADER_MISS = {'X-Cache':'MISS'}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -15,8 +18,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         db = 0,
         decode_responses=True
     )
-    png = await app.state.redis.ping()
-    print(f"Connected to Redis")
+    pong = await app.state.redis.ping()
+    print(f"Connected to Redis:{pong}")
     yield
     # Shutdown: Safely close all connections
     await app.state.redis.close()
@@ -45,11 +48,11 @@ async def call_server(url: str, path: str) -> json:
 async def get_routes(path: str):
     ans = await app.state.redis.get(path)
     if ans:
-        return json.loads(ans)
+        return JSONResponse(content=json.loads(ans), headers=HEADER_HIT)
     else:
         resp = await call_server('https://dummyjson.com',path)
         await app.state.redis.set(path,json.dumps(resp))
-        return resp
+        return JSONResponse(content=resp, headers=HEADER_MISS)
         
 
 
